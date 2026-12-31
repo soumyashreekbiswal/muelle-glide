@@ -55,6 +55,17 @@ fn notice(command: i32) -> Option<PCWSTR> {
 
 The `genieHint` text in Settings would then only need to mention closing.
 
+### Closing
+
+The same switch takes the close animation away too, and the add-on now brings it back.
+`HCBT_MINMAX` does not come for a close. What does, right before the window goes, is
+`WM_WINDOWPOSCHANGING` with `SWP_HIDEWINDOW`, seen by a second hook (`WH_CALLWNDPROC`):
+`muelle_glide_sent_proc` in [`src/hook.rs`](../src/hook.rs). `HCBT_DESTROYWND` would
+need no second hook, but should miss browsers, which hide a window before they destroy it.
+
+The cost is that Windows then calls the hook for every message sent to the app's
+windows: about 4.5 µs each, measured here. So this part is a choice of its own.
+
 ### Why this way
 
 - **It is Windows' animation**, so it looks and feels as it does with Genie off.
@@ -81,6 +92,7 @@ about 60 times a second ([`test/live.py`](../test/live.py)):
 | | Muelle alone | With the add-on |
 | --- | --- | --- |
 | Maximize, restore | 0 sizes in between | 9 to 11 sizes in between, over about 150 ms |
+| Close | 0 steps in between | 5 to 8 steps of the fade in between, over about 100 ms |
 | Genie minimize | plays | plays the same |
 | Minimize right after a maximize | | only the Genie |
 
@@ -88,6 +100,8 @@ about 60 times a second ([`test/live.py`](../test/live.py)):
   handles left behind.
 - The helper killed in the middle of an animation, 15 times: the app was fine each time.
 - An app that takes 700 ms to lay itself out: still smooth.
+- Closing was also measured on Edge and the file manager Arke: both vanished at once
+  with Muelle alone, and faded with the add-on. Settings, a Store app, faded in both.
 - Idle: no measurable processor time over 8 seconds.
 - Asking another process from the hook, as Muelle would, was tried in a separate
   prototype: it took 0.1 to 0.3 ms.
