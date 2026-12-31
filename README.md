@@ -7,6 +7,11 @@ Muelle is made by [@CristianOlivera1](https://github.com/CristianOlivera1) and
 [its contributors](https://github.com/crafter-station/Muelle/graphs/contributors).
 This is an unofficial add-on, not made or supported by the Muelle project.
 
+![Maximizing, restoring and minimizing a window: with Muelle alone it jumps between sizes, with Muelle Glide it glides, and the Genie plays in both](docs/before-after.gif)
+
+*Left: Muelle with Genie on. Right: the same, with Muelle Glide. In real time, then
+at quarter speed.*
+
 ## Why
 
 With Genie on, Muelle turns Windows' own window animations off, so that they do
