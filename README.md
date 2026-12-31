@@ -3,7 +3,9 @@
 Smooth maximize and restore for [Muelle](https://github.com/crafter-station/Muelle)
 users who keep the **Genie effect** on.
 
-An unofficial add-on. It is not made or supported by the Muelle project.
+Muelle is made by [@CristianOlivera1](https://github.com/CristianOlivera1) and
+[its contributors](https://github.com/crafter-station/Muelle/graphs/contributors).
+This is an unofficial add-on, not made or supported by the Muelle project.
 
 ## Why
 
@@ -98,4 +100,6 @@ python test\live.py
 ## Licence
 
 [MIT](LICENSE). The rules for which windows and programs to leave alone are adapted
-from Muelle, which is MIT licensed too.
+from [Muelle](https://github.com/crafter-station/Muelle) by
+[@CristianOlivera1](https://github.com/CristianOlivera1) and contributors, which is
+MIT licensed too.
