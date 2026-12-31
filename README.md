@@ -22,6 +22,17 @@ Muelle Glide brings Windows' own maximize and restore animation back, and leaves
 the Genie alone. It is a separate program: it changes none of Muelle's files, and
 Muelle can keep updating itself.
 
+### How it started
+
+I noticed the snapping while using Muelle and opened an issue about it:
+[crafter-station/Muelle#440](https://github.com/crafter-station/Muelle/issues/440).
+[@CristianOlivera1](https://github.com/CristianOlivera1) explained there that both
+animations depend on the same Windows switch. I wanted the best of both worlds, the
+Genie *and* a smooth maximize, and that explanation led to this add-on.
+
+If you would like to see this in Muelle itself, there are
+[notes on how it could be built in](docs/for-muelle.md).
+
 ## Light on your PC
 
 | What | How much |
