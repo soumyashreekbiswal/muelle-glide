@@ -1,5 +1,6 @@
 //! Test only: an ordinary pink app window (or, with "dock", a stand-in for
 //! Muelle's window). Closes by itself after a minute and a half.
+//! "hides": hides when told to close and ends a second later, as browsers do.
 #![windows_subsystem = "windows"]
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -30,6 +31,7 @@ unsafe extern "system" {
     fn SetTimer(h: H, id: usize, ms: u32, p: H) -> usize;
     fn GetSystemMetrics(i: i32) -> i32;
     fn SetProcessDPIAware() -> i32;
+    fn SetWindowPos(h: H, after: H, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -47,6 +49,12 @@ unsafe extern "system" fn proc(h: H, m: u32, w: usize, l: isize) -> isize {
             0x05 if std::env::args().any(|a| a == "slow") => {
                 std::thread::sleep(std::time::Duration::from_millis(700));
                 DefWindowProcW(h, m, w, l)
+            }
+            0x10 if std::env::args().any(|a| a == "hides") => {
+                // SWP_HIDEWINDOW, NOACTIVATE, NOZORDER, NOMOVE, NOSIZE
+                SetWindowPos(h, null_mut(), 0, 0, 0, 0, 0x97);
+                SetTimer(h, 1, 1_000, null_mut());
+                0
             }
             0x02 | 0x113 => {
                 PostQuitMessage(0);

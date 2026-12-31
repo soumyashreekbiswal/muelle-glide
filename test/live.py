@@ -4,7 +4,8 @@
 
 Needs `build.ps1 -Test`, Muelle running with Genie on, and no helper running
 yet (except for "installed", which checks the one that is). Whether a window
-glides or snaps is measured on the screen, from the pink of the test window.
+glides or snaps is measured on the screen, from the pink of the test window: how
+wide it is and, as it closes, how strong.
 """
 import ctypes as C
 import pathlib
@@ -19,7 +20,7 @@ from ctypes import wintypes as W
 
 BIN = pathlib.Path(__file__).resolve().parent.parent / "bin"
 WM_CLOSE, WM_SYSCOMMAND = 0x10, 0x112
-MAX, RESTORE, MIN = 0xF030, 0xF120, 0xF020  # SC_*, as the caption buttons send
+MAX, RESTORE, MIN, CLOSE = 0xF030, 0xF120, 0xF020, 0xF060  # SC_*, as the caption buttons send
 ANIMATED, SNAP = "ANIMATED", "SNAP"
 
 u, g, k = C.WinDLL("user32"), C.WinDLL("gdi32"), C.WinDLL("kernel32")
@@ -41,9 +42,11 @@ def declare(function, result, *arguments):
     function.restype, function.argtypes = result, arguments
 
 
+declare(u.FindWindowExW, W.HWND, W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR)
 declare(u.FindWindowW, W.HWND, W.LPCWSTR, W.LPCWSTR)
 declare(u.GetDC, W.HDC, W.HWND)
 declare(u.GetForegroundWindow, W.HWND)
+declare(u.GetWindowThreadProcessId, W.DWORD, W.HWND, C.POINTER(W.DWORD))
 declare(u.IsIconic, W.BOOL, W.HWND)
 declare(u.IsZoomed, W.BOOL, W.HWND)
 declare(u.PostMessageW, W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
@@ -67,7 +70,8 @@ declare(k.Module32NextW, W.BOOL, W.HANDLE, C.POINTER(MODULEENTRY32W))
 
 
 class Sampler:
-    """Measures how wide the test window is on the screen, as fast as GDI allows."""
+    """Measures how wide the test window is on the screen, and how strong its
+    pink is in the middle, as fast as GDI allows."""
 
     def __init__(self, width, y):
         self.width, self.y = width, y
@@ -89,7 +93,8 @@ class Sampler:
             row = C.string_at(bits, self.width * 4)
             # BGRA, every fourth pixel: pink has much more red than green.
             pink = sum(1 for i in range(0, len(row), 16) if row[i + 2] - row[i + 1] > 110)
-            self.samples.append((now * 1000, pink * 4))
+            middle = self.width // 2 * 4
+            self.samples.append((now * 1000, pink * 4, row[middle + 2] - row[middle + 1]))
         g.SelectObject(memory, old)
         g.DeleteObject(bitmap)
         g.DeleteDC(memory)
@@ -102,8 +107,12 @@ class Bench:
     def __init__(self, work, slow=False):
         self.work, self.running, self.passed = work, [], True
         self.sampler = Sampler(u.GetSystemMetrics(0), u.GetSystemMetrics(1) // 2)
-        self.app, self.window = self.start_target(*(["slow"] if slow else []))
-        time.sleep(2.7 if slow else 1.2)  # Muelle lists it and turns its transitions off
+        self.open(*(["slow"] if slow else []))
+
+    def open(self, *arguments):
+        self.app, self.window = self.start_target(*arguments)
+        # Muelle lists it and turns its transitions off.
+        time.sleep(2.7 if "slow" in arguments else 1.2)
 
     def start(self, path, *arguments, window=None):
         process = subprocess.Popen([str(path), *arguments])
@@ -111,7 +120,7 @@ class Bench:
         hwnd = None
         for _ in range(100):
             time.sleep(0.02)
-            hwnd = u.FindWindowW(window, None) if window else None
+            hwnd = window and window_of(process, window)
             if hwnd or not window:
                 break
         return process, hwnd
@@ -134,10 +143,12 @@ class Bench:
         at = (time.perf_counter() - self.sampler.started) * 1000
         u.PostMessageW(self.window, WM_SYSCOMMAND, command, 0)
         self.sampler.thread.join()
-        samples = self.sampler.samples
+        # A closing window fades more than it shrinks.
+        samples = [(t, strength if command == CLOSE else width)
+                   for t, width, strength in self.sampler.samples]
         first, last = samples[0][1], samples[-1][1]
         low, high = sorted((first, last))
-        between = [t - at for t, width in samples if low + 24 < width < high - 24]
+        between = [t - at for t, value in samples if low + 24 < value < high - 24]
         got = ANIMATED if len(between) > 2 else SNAP
         # A window that never changed size proves nothing.
         good = got == expect and high - low > 100
@@ -165,6 +176,16 @@ class Bench:
             if process.poll() is None:
                 process.kill()
                 process.wait()
+
+
+def window_of(process, name):
+    """Its own, not that of another copy still open."""
+    hwnd, owner = None, W.DWORD()
+    while hwnd := u.FindWindowExW(None, hwnd, name, None):
+        u.GetWindowThreadProcessId(hwnd, C.byref(owner))
+        if owner.value == process.pid:
+            return hwnd
+    return None
 
 
 def hooked(process):
@@ -209,6 +230,28 @@ def helper(b):
     b.step("maximize after Genie", MAX, ANIMATED)
     b.step("minimize right after maximize", MIN, ANIMATED, 1.0)
     b.check("hook inside the test app", hooked(b.app))
+
+
+def closing(b):
+    """Windows close: destroyed at once, or hidden first as browsers do."""
+    for label, arguments in ("destroyed at once", ()), ("hidden first", ("hides",)):
+        b.app.kill()
+        b.app.wait()
+        b.open(*arguments)
+        b.step(f"Muelle alone: {label}", CLOSE, SNAP)
+        b.check("the app ended", b.app.wait(5), 0)
+        b.open(*arguments)
+        helper = b.start_helper()
+        b.step(label, CLOSE, ANIMATED)
+        b.check("the app ended", b.app.wait(5), 0)
+        b.check("helper still running", helper.poll() is None)
+        helper.kill()
+        helper.wait()
+    b.open()
+    b.start_helper()
+    b.step("maximize", MAX, ANIMATED)
+    b.step("close right after maximize", CLOSE, ANIMATED)
+    b.open()
 
 
 def switches(b):
@@ -341,10 +384,12 @@ def installed(b):
     b.step("maximize", MAX, ANIMATED)
     b.step("restore size", RESTORE, ANIMATED)
     b.check("hook inside the test app", hooked(b.app))
+    b.step("close", CLOSE, ANIMATED)
+    b.open()
 
 
 STAGES = {stage.__name__: stage for stage in
-          (before, helper, switches, lifecycle, folder, slow, rapid, kills, churn, installed)}
+          (before, helper, closing, switches, lifecycle, folder, slow, rapid, kills, churn, installed)}
 
 
 def main(names):
