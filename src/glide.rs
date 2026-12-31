@@ -1,6 +1,6 @@
-//! Muelle Glide: gives windows back their smooth maximize and restore while
-//! Muelle's Genie effect is on. A program of its own, so Muelle's updates
-//! leave it alone.
+//! Muelle Glide: gives windows back their smooth maximize, restore and close
+//! while Muelle's Genie effect is on. A program of its own, so Muelle's
+//! updates leave it alone.
 //!
 //! It works only while Muelle runs with the Genie on (and Windows' animation
 //! effects are on); otherwise nothing is hooked and it sleeps. It waits for
@@ -131,7 +131,7 @@ unsafe extern "system" {
 
 /// `hook.rs` has the same two.
 const CLASS: &str = "MuelleGlide";
-const RESIZED: u32 = 0x8001;
+const ANIMATING: u32 = 0x8001;
 
 const WM_DESTROY: u32 = 0x02;
 const WM_CLOSE: u32 = 0x10;
@@ -139,6 +139,7 @@ const WM_QUIT: u32 = 0x12;
 const WM_SETTINGCHANGE: u32 = 0x1A;
 const WM_TIMER: u32 = 0x113;
 const HWND_BROADCAST: Hwnd = 0xFFFF as Hwnd;
+const WH_CALLWNDPROC: i32 = 4;
 const WH_CBT: i32 = 5;
 const EVENT_SYSTEM_FOREGROUND: u32 = 3;
 const WINEVENT_SKIPOWNPROCESS: u32 = 2;
@@ -176,16 +177,31 @@ const SYSTEM_HOSTS: [&str; 5] = [
     r"\windows\system32\credentialuibroker.exe",
 ];
 
+/// The two procedures of `hook.rs`, on one thread.
 struct Hook {
-    hook: Handle,
+    hooks: [Handle; 2],
     /// Tells a thread that ended from another given the same id later.
     thread: Handle,
+}
+
+impl Hook {
+    fn release(&self) {
+        // SAFETY: Our own hooks and handle, released once, as it is dropped
+        // from the list.
+        unsafe {
+            for hook in self.hooks {
+                UnhookWindowsHookEx(hook);
+            }
+            CloseHandle(self.thread);
+        }
+    }
 }
 
 struct Glide {
     window: Hwnd,
     library: Handle,
-    procedure: HookProc,
+    /// Each with the kind of hook it is for.
+    procedures: [(i32, HookProc); 2],
     set_attribute: SetAttribute,
     /// Muelle's window class and settings file; other ones in tests.
     dock_class: Vec<u16>,
@@ -328,8 +344,7 @@ impl Glide {
             UnhookWinEvent(self.events);
             self.events = null_mut();
             for (_, hook) in self.hooks.drain() {
-                UnhookWindowsHookEx(hook.hook);
-                CloseHandle(hook.thread);
+                hook.release();
             }
             // Prompts the programs to let go of the library now.
             PostMessageW(HWND_BROADCAST, 0, 0, 0);
@@ -337,10 +352,10 @@ impl Glide {
     }
 
     /// Hooks `window`'s thread, unless its program is to be left alone. The
-    /// hook covers every window of the thread, those it opens later too, and
-    /// decides itself which ones count.
+    /// hooks cover every window of the thread, those it opens later too, and
+    /// decide themselves which ones count.
     fn follow(&mut self, window: Hwnd) {
-        // SAFETY: Queries that tolerate a stale window; the procedure is in
+        // SAFETY: Queries that tolerate a stale window; the procedures are in
         // `library`, loaded for as long as this program runs.
         unsafe {
             let mut process = 0;
@@ -360,8 +375,7 @@ impl Glide {
             self.hooks.retain(|_, hook| {
                 let keep = !ended(hook);
                 if !keep {
-                    UnhookWindowsHookEx(hook.hook);
-                    CloseHandle(hook.thread);
+                    hook.release();
                 }
                 keep
             });
@@ -373,17 +387,20 @@ impl Glide {
                 return;
             }
             // Fails for programs run as administrator, which are left alone.
-            let hook = SetWindowsHookExW(WH_CBT, self.procedure, self.library, thread);
-            if hook.is_null() {
-                CloseHandle(handle);
+            let hooks = self.procedures.map(|(kind, procedure)| {
+                SetWindowsHookExW(kind, procedure, self.library, thread)
+            });
+            let hook = Hook { hooks, thread: handle };
+            if hooks.contains(&null_mut()) {
+                hook.release();
                 return;
             }
-            self.hooks.insert(thread, Hook { hook, thread: handle });
+            self.hooks.insert(thread, hook);
         }
     }
 
-    /// `window` is maximizing or going back to its size (`hook.rs`).
-    fn resized(&mut self, window: Hwnd) {
+    /// `window` is maximizing, going back to its size or closing (`hook.rs`).
+    fn animating(&mut self, window: Hwnd) {
         if self.events.is_null() {
             return;
         }
@@ -461,7 +478,7 @@ unsafe extern "system" fn on_foreground(
 
 unsafe extern "system" fn window_proc(window: Hwnd, message: u32, w: usize, l: isize) -> isize {
     match message {
-        RESIZED => with_glide(|glide| glide.resized(w as Hwnd)),
+        ANIMATING => with_glide(|glide| glide.animating(w as Hwnd)),
         WM_TIMER if w == SETTLE_TIMER => {
             // SAFETY: Our own timer and window.
             unsafe { KillTimer(window, SETTLE_TIMER) };
@@ -512,9 +529,10 @@ fn create(arguments: &[String]) -> Option<Glide> {
         if library.is_null() || dwmapi.is_null() {
             return None;
         }
-        let procedure = GetProcAddress(library, c"muelle_glide_proc".as_ptr().cast());
+        let resize = GetProcAddress(library, c"muelle_glide_proc".as_ptr().cast());
+        let sent = GetProcAddress(library, c"muelle_glide_sent_proc".as_ptr().cast());
         let set_attribute = GetProcAddress(dwmapi, c"DwmSetWindowAttribute".as_ptr().cast());
-        if procedure.is_null() || set_attribute.is_null() {
+        if resize.is_null() || sent.is_null() || set_attribute.is_null() {
             return None;
         }
         RegisterClassW(&WindowClass {
@@ -549,7 +567,10 @@ fn create(arguments: &[String]) -> Option<Glide> {
         (!window.is_null()).then(|| Glide {
             window,
             library,
-            procedure: std::mem::transmute::<Handle, HookProc>(procedure),
+            procedures: [
+                (WH_CBT, std::mem::transmute::<Handle, HookProc>(resize)),
+                (WH_CALLWNDPROC, std::mem::transmute::<Handle, HookProc>(sent)),
+            ],
             set_attribute: std::mem::transmute::<Handle, SetAttribute>(set_attribute),
             dock_class: wide(option("--dock").unwrap_or_else(|| "MuelleWindow".into())),
             config,
