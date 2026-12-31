@@ -22,6 +22,21 @@ Muelle Glide brings Windows' own maximize and restore animation back, and leaves
 the Genie alone. It is a separate program: it changes none of Muelle's files, and
 Muelle can keep updating itself.
 
+## Light on your PC
+
+| What | How much |
+| --- | --- |
+| Memory | **0.7 MB**, as Task Manager shows it |
+| CPU | **0 %**: too little for Windows to register over 15 minutes |
+| Size on disk | **284 KB** for both files |
+| In each app | 48 KB, for the small part that runs there |
+
+It does not keep checking for things. It sleeps until you switch apps or resize a
+window, does a moment of work, and sleeps again. Only while Muelle is closed does it
+look for it, every 5 seconds.
+
+Measured on one PC with Windows 11 and Muelle 0.1.60.
+
 ## Install
 
 1. Download the zip from this repository's Releases page, or
@@ -68,8 +83,7 @@ animations off for it. Muelle keeps it on "disabled".
   animations for a maximize or a restore, and makes sure they are off for a
   minimize.
 - `muelle-glide.exe` puts the hook on each app as it comes to the front, and turns
-  the animations off again 400 ms after a resize, as Muelle had them. It waits for
-  events and uses no measurable processor time when idle.
+  the animations off again 400 ms after a resize, as Muelle had them.
 
 It reads one setting (`genie`) from Muelle's `config.json`. It has no network code
 and stores nothing.
