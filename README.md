@@ -1,6 +1,6 @@
 # Muelle Glide
 
-Smooth maximize and restore for [Muelle](https://github.com/crafter-station/Muelle)
+Smooth maximize, restore and close for [Muelle](https://github.com/crafter-station/Muelle)
 users who keep the **Genie effect** on.
 
 Muelle is made by [@CristianOlivera1](https://github.com/CristianOlivera1) and
@@ -16,10 +16,11 @@ at quarter speed.*
 
 With Genie on, Muelle turns Windows' own window animations off, so that they do
 not play over the Genie when you minimize. The same Windows switch also controls
-maximize and restore, so those snap from one size to the other with no animation.
+maximize, restore and close: windows snap from one size to the other, and vanish when
+you close them.
 
-Muelle Glide brings Windows' own maximize and restore animation back, and leaves
-the Genie alone. It is a separate program: it changes none of Muelle's files, and
+Muelle Glide brings Windows' own animations for those three back, and leaves the
+Genie alone. It is a separate program: it changes none of Muelle's files, and
 Muelle can keep updating itself.
 
 ### How it started
@@ -37,14 +38,14 @@ If you would like to see this in Muelle itself, there are
 
 | What | How much |
 | --- | --- |
-| Memory | **0.7 MB**, as Task Manager shows it |
-| CPU | **0 %**: too little for Windows to register over 15 minutes |
-| Size on disk | **284 KB** for both files |
-| In each app | 48 KB, for the small part that runs there |
+| Memory | **0.8 MB**, as Task Manager shows it |
+| CPU | **0 %**: too little for Windows to register over 6 minutes |
+| Size on disk | **285 KB** for both files |
+| In each app | 48 KB, for the small part that runs there, and about 0.005 ms for each message Windows sends its windows |
 
-It does not keep checking for things. It sleeps until you switch apps or resize a
-window, does a moment of work, and sleeps again. Only while Muelle is closed does it
-look for it, every 5 seconds.
+It does not keep checking for things. It sleeps until you switch apps, or resize or
+close a window, does a moment of work, and sleeps again. Only while Muelle is closed
+does it look for it, every 5 seconds.
 
 Measured on one PC with Windows 11 and Muelle 0.1.60.
 
@@ -89,12 +90,15 @@ Genie works, and this would then need an update.
 Every window has a switch, `DWMWA_TRANSITIONS_FORCEDISABLED`, that turns Windows'
 animations off for it. Muelle keeps it on "disabled".
 
-- `glide_hook.dll` is a `WH_CBT` hook on the threads of app windows. Windows calls
-  it right before a window is maximized, restored or minimized. It enables the
-  animations for a maximize or a restore, and makes sure they are off for a
-  minimize.
-- `muelle-glide.exe` puts the hook on each app as it comes to the front, and turns
-  the animations off again 400 ms after a resize, as Muelle had them.
+- `glide_hook.dll` holds two hooks for the threads of app windows. Windows calls the
+  first (`WH_CBT`) right before a window is maximized, restored or minimized. It
+  enables the animations for a maximize or a restore, and makes sure they are off for
+  a minimize.
+- The second (`WH_CALLWNDPROC`) enables them right before a window goes from the
+  screen. It waits for `WM_WINDOWPOSCHANGING`, which comes both when an app destroys
+  its window at once and when it hides it first, as browsers do.
+- `muelle-glide.exe` puts the hooks on each app as it comes to the front, and turns
+  the animations off again 400 ms later, as Muelle had them.
 
 It reads one setting (`genie`) from Muelle's `config.json`. It has no network code
 and stores nothing.
@@ -116,7 +120,7 @@ The two files are then in `bin`.
 
 Needs Python 3, and Muelle running with Genie on. Close Muelle Glide first. The
 tests open small pink windows and measure on the screen whether they glide or
-snap, so leave the PC alone for about a minute and a half.
+snap, so leave the PC alone for about two minutes.
 
 ```powershell
 .\build.ps1 -Test
